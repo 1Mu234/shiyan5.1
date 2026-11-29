@@ -39,7 +39,8 @@ public class AuthFilter implements Filter {
             "/static/",
             "/index.jsp",
             "/error",    // 错误页面
-            "/404"
+            "/404",
+            "/health"    // 健康检查（部署验证 / 编排探活）
     );
 
     @Override

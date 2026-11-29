@@ -1,0 +1,66 @@
+# ============================================================
+# Library Web —— Docker Compose 一键启动 MySQL + Tomcat + WAR
+# ============================================================
+# 用法：
+#   1. 在项目根目录执行 mvn clean package -DskipTests    （先打 WAR）
+#   2. docker compose up -d                             （拉起 mysql + web）
+#   3. 浏览器访问 http://localhost:8080/library/
+#
+# 第一次启动会自动把 sql/init.sql 喂给 MySQL 初始化，之后重启不会重复执行。
+# Tomcat 容器启动时从 webapps 下解压 library.war，需要 5~15 秒。
+# 想先看下日志：
+#   docker compose logs -f web
+# ============================================================
+services:
+
+  # ====== MySQL 8 ======
+  mysql:
+    image: mysql:8.0
+    container_name: library-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-library}
+      TZ: Asia/Shanghai
+    ports:
+      - "${MYSQL_PORT:-3306}:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+      # 初始化脚本（仅首次启动自动执行）
+      - ./sql/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-p${MYSQL_ROOT_PASSWORD:-root}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # ====== Tomcat 9 + WAR ======
+  web:
+    image: tomcat:9-jdk8-temurin          # Tomcat9 + JDK8（与项目 javax.* 完全兼容）
+    container_name: library-web
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy         # MySQL 健康后才启动 Tomcat
+    environment:
+      DB_DRIVER: "com.mysql.cj.jdbc.Driver"
+      DB_URL:    "jdbc:mysql://mysql:3306/${DB_NAME:-library}?useSSL=false&useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true"
+      DB_USER:   "${DB_USER:-root}"
+      DB_PASS:   "${DB_PASS:-root}"
+      DB_INITIAL_SIZE: ${DB_INITIAL_SIZE:-5}
+      DB_MAX_ACTIVE:   ${DB_MAX_ACTIVE:-20}
+      TZ: Asia/Shanghai
+    ports:
+      - "${TOMCAT_PORT:-8080}:8080"
+    volumes:
+      # 直接把打好的 WAR 挂载到 webapps（Tomcat 自动解压）
+      - ./target/library.war:/usr/local/tomcat/webapps/library.war:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/library/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
+
+volumes:
+  mysql-data:
